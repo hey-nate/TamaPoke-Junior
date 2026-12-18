@@ -256,6 +256,8 @@ static const uint16_t STARS[][2] = { {120,140},{330,120},{370,210},{95,230},{280
 
 bool wasPressed = false;
 // eleccion de inicial (primera partida): Bulbasaur / Charmander / Squirtle, 3 filas
+#include "Junior.h"
+static Junior::Intro juniorIntro;
 static const int16_t STARTER_DEX[3] = { 1, 4, 7 };
 #define STARTER_ROW_Y 110
 #define STARTER_ROW_H 70
@@ -1286,13 +1288,8 @@ void handleTouch() {
   } else if (pressed) {  // sigue apoyado
     tXl = x;
     tYl = y;
-    // pulsacion larga sin moverse sobre el bicho -> dialogo de soltar
-    if (!holdFired && !swallowGesture && !galleryOpen && !cardOpen && !kbOpen && !clockOpen && millis() - tStart > 3000 &&
-        abs(tXl - tX0) < 30 && abs(tYl - tY0) < 30 && inPetZone(tX0, tY0) &&
-        !pet.isEgg() && !confirmUntil && !pet.ceremony) {
-      confirmUntil = millis() + 10000;
-      holdFired = true;
-    }
+    // No long-press release in Junior.
+    if (millis() - tStart > 3000 && inPetZone(tX0,tY0)) holdFired = true;
   } else if (wasPressed) {  // levanta el dedo: resolver gesto
     wakeUI();
     int dx = tXl - tX0, dy = tYl - tY0;
@@ -1365,6 +1362,10 @@ void onSwipe(int dir) {
 void onTap(int16_t x, int16_t y) {
   // Serial.printf("TOUCH %d %d\n", x, y);  // diagnostico (silenciado: satura el log)
   if (pet.awaitingStarter()) {  // primera partida: elegir inicial
+    if (!juniorIntro.done()) {
+      if (juniorIntro.tap(x - UI_DX,y)) sfxPlay(SFX_TAP);
+      return;
+    }
     if (y >= STARTER_LANG_Y - 4 && y <= STARTER_LANG_Y + STARTER_LANG_H + 24 &&
         x >= STARTER_LANG_X - 24 && x < STARTER_LANG_X + STARTER_LANG_W + 24) {  // zona de toque mas ancha que el dibujo  // pildora de idioma bajo las tres filas
       setLang((Lang)((gLang + 1) % LANG_COUNT));
@@ -1623,6 +1624,27 @@ static void drawLangPill(int x, int y, int w = LANG_PILL_W, int h = LANG_PILL_H)
 void renderStarterSelect() {
   gfx->fillScreen(RGB565_BLACK);
   fillBackdrop(UI_BG_DAY);
+  if (!juniorIntro.done()) {
+    const char *title = juniorIntro.step ? "Tap the dot!" : "Hello, " JUNIOR_NAME "!";
+    gfx->setTextColor(UI_INK);
+    setSize(3);
+    setCur(centerX(title,3),130);
+    printT(title);
+    if (!juniorIntro.step) {
+      const char *hint = "Tap to begin";
+      setCur(centerX(hint,3),235);
+      printT(hint);
+    } else {
+      for (int i=0;i<3;++i) {
+        int x = 123 + UI_DX + 110*i;
+        gfx->drawCircle(x,240,50,UI_INK);
+        if (juniorIntro.step == unsigned(i+1)) gfx->fillCircle(x,240,45,UI_BAR_BAD);
+        else if (juniorIntro.step > unsigned(i+1)) gfx->fillCircle(x,240,14,UI_INK);
+      }
+    }
+    flushUI();
+    return;
+  }
   const char *t = T(S_CHOOSE_STARTER);
   gfx->setTextColor(UI_INK);
   setSize(2);
@@ -1780,6 +1802,7 @@ static uint32_t screenKey() {
   uint32_t h = 2166136261u;
   h = mixKey(h, pet.awaitingStarter() ? 1 : kbOpen ? 2 : clockOpen ? 3 : 4 + cardPage);
   h = mixKey(h, sdEpoch);
+  if (pet.awaitingStarter()) h = mixKey(h,juniorIntro.step);
   if (pet.awaitingStarter()) h = mixKey(h, gLang);  // la pildora de idioma cambia la pantalla
   if (kbOpen) {
     h = mixKey(h, nameLen);
