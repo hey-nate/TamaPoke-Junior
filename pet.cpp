@@ -1,3 +1,4 @@
+#include "Junior.h"
 #include "pet.h"
 #include "dex.h"
 #include "audio.h"
@@ -66,7 +67,7 @@ void Pet::syncClock(uint32_t nowEpoch) {
   syncAnchorEpoch = nowEpoch;
   syncAnchorMs = millis();
   syncAnchorReady = true;
-  if (mins < 2 || ceremony != CER_NONE || starterPick) {
+  if (mins < 2 || ceremony != CER_NONE || starterPick || isEgg()) {
     save();  // primera vez, sin tiempo que aplicar o aun eligiendo inicial
     return;
   }
@@ -74,31 +75,7 @@ void Pet::syncClock(uint32_t nowEpoch) {
 
   for (uint32_t i = 0; i < mins; i++) {
     ageMinutes++;
-    if (isEgg()) {
-      if (ageMinutes >= 3) hatch();  // eclosiona en tu ausencia
-      continue;
-    }
-    if (sleeping) {  // descanso: baja lento y con suelo, igual que en vivo
-      energy = clamp100(energy + 6);
-      if (ageMinutes % 2 == 0) {
-        fullness = dropTo(fullness, 1, 30);
-        joy = dropTo(joy, 1, 35);
-      }
-      if (ageMinutes % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
-      continue;
-    }
-    fullness = dropTo(fullness, 2, 15);
-    energy = dropTo(energy, 1, 15);
-    hygiene = dropTo(hygiene, 1, 15);
-    joy = dropTo(joy, 1, 15);
-  }
-  if (!isEgg()) {
-    if (!sleeping) {  // durmiendo no ensucia
-      uint8_t p = poops + mins / 240;
-      poops = p > 3 ? 3 : p;
-    }
-    // la evolucion NO se aplica offline: queda lista y la dispara el usuario
-    // tocando al bicho cuando vuelve (para que vea la transformacion)
+    Junior::minute(ageMinutes, sleeping, fullness, joy, energy, hygiene, poops);
   }
   Serial.printf("offline: %u min aplicados (nv.%u)\n", mins, level());
   save();
@@ -118,44 +95,17 @@ void Pet::update(uint32_t nowMs) {
 
 void Pet::tick() {
   if (ceremony != CER_NONE) return;  // el tiempo se detiene en la despedida
-  if (starterPick) return;  // la partida no empieza hasta elegir inicial: si el
-                            // tiempo corriera aqui, el huevo eclosionaria solo a
-                            // los 3 min con la especie sorteada y se perderia la
-                            // eleccion del jugador
-  ageMinutes++;
-
-  if (isEgg()) {
-    if (ageMinutes >= 3) hatch();  // si no lo tocas, eclosiona solo a los 3 min
-    return;
-  }
-
-  // el sueño es descanso: la energia se recupera y las necesidades bajan MUCHO
-  // mas lento que despierto y con suelo (amanece pidiendo algo de mimo, no a
-  // cero, sin descuidos ni escapadas). despierto: comida -2/min, hig/joy -1/min.
-  // El peso aun se quema; la racha de buen cuidado (goodTicks) queda en pausa.
+  if (starterPick || isEgg()) return; // Only explicit taps hatch an egg.
+  ++ageMinutes;
+  Junior::minute(ageMinutes, sleeping, fullness, joy, energy, hygiene, poops);
   if (sleeping) {
-    energy = clamp100(energy + 6);
-    if (weight > 0 && ageMinutes % 3 == 0) weight--;
-    if (ageMinutes % 2 == 0) {                 // ~4x mas lento que despierto
-      fullness = dropTo(fullness, 1, 30);
-      joy = dropTo(joy, 1, 35);
-    }
-    if (ageMinutes % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
-    checkMedals();  // aun puede cruzar un nivel por edad mientras duerme
+    if (weight && ageMinutes % 3 == 0) --weight;
+    checkMedals();
     if (++ticksSinceSave >= 5) pendingSave = true;
     return;
   }
-
-  if (ageMinutes % MINUTES_PER_LEVEL == 0) sfxPlay(SFX_LEVEL);  // subio de nivel (despierto)
-
-  fullness = clamp100(fullness - 2);
-  energy = clamp100(energy - 1);
-  if (fullness > 40 && poops < 3 && random(100) < 15) poops++;
-
-  hygiene = clamp100(hygiene - 1 - 4 * poops);
-  // el sobrepeso da pereza: la energia cae el doble
-  if (weight > 50) energy = clamp100(energy - 1);
-  if (weight > 0 && ageMinutes % 3 == 0) weight--;
+  if (ageMinutes % MINUTES_PER_LEVEL == 0) sfxPlay(SFX_LEVEL);
+  if (weight && ageMinutes % 3 == 0) --weight;
 
   // la disciplina forja la defensa: 12 h seguidas bien cuidado = +1 DEF
   if (lowestStat() >= 40) {
@@ -167,35 +117,8 @@ void Pet::tick() {
     goodTicks = 0;
   }
 
-  int dJoy = -1;
-  if (fullness < 30) dJoy -= 2;
-  if (hygiene < 30) dJoy -= 2;
-  joy = clamp100(joy + dJoy);
-
-  // Descuido: dejar una estadistica por los suelos cuenta como error de
-  // cuidado (con enfriamiento para no contar el mismo descuido cada minuto)
-  if (mistakeCooldown > 0) mistakeCooldown--;
-  if (lowestStat() <= 10 && mistakeCooldown == 0) {
-    if (careMistakes < 255) careMistakes++;  // uint8_t: con tope, que no vuelva a 0 (como #48)
-    mistakeCooldown = 60;
-    if (bond > 1) bond--;  // el descuido enfria el vinculo, pero sin arrasarlo:
-                           // a -3 cada 30 min se perdia mucho mas de lo que se
-                           // podia ganar en todo un dia y el vinculo se atascaba
-  }
-
-  checkMedals();  // la evolucion la dispara el usuario (canEvolveNow + tap), no el tick
-
-  // abandono total: con TODO a cero durante una hora queda lista para escaparse;
-  // NO se va sola, la dispara el usuario con el boton (final triste, lo presencia)
-  if (fullness == 0 && joy == 0 && energy == 0 && hygiene == 0) {
-    if (neglectTicks < RUNAWAY_TICKS) neglectTicks++;
-  } else {
-    neglectTicks = 0;  // un solo cuidado la salva
-  }
-
-  // ciclo completo (forma final + 7 dias): la despedida NO salta sola; queda
-  // lista (canFarewellNow) y la dispara el usuario con el boton, para que la vea
-
+  neglectTicks = 0;
+  checkMedals();
   // autoguardado periodico: NO escribir a flash aqui (corre dentro del loop,
   // mientras se anima); solo marcar y dejar que el loop lo vuelque al atenuar
   if (++ticksSinceSave >= 5) pendingSave = true;
@@ -354,47 +277,12 @@ uint16_t Pet::registeredCount() const {
   return n;
 }
 
-// forma final que ya cumplio su ciclo (7 dias): lista para despedirse. La
-// despedida la dispara el usuario con el boton (no salta sola, para que la vea)
-bool Pet::canFarewellNow() const {
-  return !isEgg() && !sleeping && ceremony == CER_NONE &&
-         DEX_TBL[speciesId].evolvesTo == 0 && ageMinutes >= FAREWELL_AGE_MIN;
-}
-
-// abandono total durante 1h: lista para escaparse. La dispara el usuario con el
-// boton (final triste); cuidarla un solo tick la salva (neglectTicks se resetea)
-bool Pet::canRunawayNow() const {
-  return !isEgg() && !sleeping && ceremony == CER_NONE && neglectTicks >= RUNAWAY_TICKS;
-}
-
-void Pet::startFarewell() {
-  if (isEgg() || ceremony != CER_NONE) return;
-  lastEnd = CER_FAREWELL;
-  ceremony = CER_FAREWELL;
-  ceremonyUntil = millis() + CEREMONY_MS;
-  heartUntil = ceremonyUntil;  // corazones durante toda la despedida
-  sfxPlay(SFX_BYE);
-  save();
-}
-
-void Pet::startRunaway() {
-  if (isEgg() || ceremony != CER_NONE) return;
-  lastEnd = CER_RUNAWAY;
-  ceremony = CER_RUNAWAY;
-  ceremonyUntil = millis() + CEREMONY_MS;
-  sfxPlay(SFX_BYE);
-  save();
-}
-
-void Pet::release() {
-  if (isEgg() || ceremony != CER_NONE) return;
-  lastEnd = CER_RELEASE;
-  ceremony = CER_RELEASE;
-  ceremonyUntil = millis() + CEREMONY_MS;
-  heartUntil = ceremonyUntil;
-  sfxPlay(SFX_BYE);
-  save();
-}
+// Junior keeps the same friend. Block serial and touch ending requests alike.
+bool Pet::canFarewellNow() const { return false; }
+bool Pet::canRunawayNow() const { return false; }
+void Pet::startFarewell() {}
+void Pet::startRunaway() {}
+void Pet::release() {}
 
 void Pet::hatch() {
   speciesId = eggTarget;
@@ -424,7 +312,7 @@ bool Pet::canEvolveNow() const {
   if (isEgg() || sleeping || ceremony != CER_NONE) return false;
   const DexEntry &d = DEX_TBL[speciesId];
   if (d.evolvesTo == 0) return false;
-  return level() >= (uint16_t)d.evolveLevel + careMistakes && lowestStat() >= 40;
+  return level() >= (uint16_t)d.evolveLevel && lowestStat() >= 40;
 }
 
 void Pet::evolve() {
