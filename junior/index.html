@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TamaPoké Junior · Pocket Lab</title>
+<style>
+*{box-sizing:border-box}body{--case:#42debd;--dark:#167967;--ink:#152943;margin:0;color:var(--ink);background:#faf6ec radial-gradient(#ded9cb .8px,transparent 1px) 0 0/18px 18px;font:16px/1.45 ui-rounded,'Arial Rounded MT Bold',system-ui,sans-serif}
+body.pink{--case:#ff9cbd;--dark:#af486f}header,main,footer{max-width:1040px;margin:auto;padding:25px 5%;display:flex;align-items:center;justify-content:space-between;gap:18px}
+header,footer{max-width:1250px}header strong{font:bold 25px Arial;letter-spacing:-1.5px}strong i{color:#db4d39}small,label,footer{font:bold 12px/1.5 monospace;letter-spacing:1.4px;text-transform:uppercase}
+main{min-height:75vh;justify-content:center;gap:8%}aside{width:325px;flex-shrink:0}h1{font-size:44px;letter-spacing:-2px;line-height:1.04;margin:14px 0}p{color:#47576a;min-height:48px}
+button{cursor:pointer;touch-action:manipulation;user-select:none;font:inherit;font-weight:750;color:inherit;border:2px solid var(--ink);background:#fffcf3;padding:10px 15px;border-radius:15px;box-shadow:0 3px var(--ink)}
+button:active{transform:translateY(2px);box-shadow:none}button[aria-pressed=true]{background:var(--case)}button:focus-visible{outline:4px solid #ff8751}
+nav{display:flex;gap:10px;margin:14px 0 25px}nav button{flex:1}#shell{width:min(49vw,510px);flex:none;aspect-ratio:1;position:relative;padding:3.9%;border-radius:100%;background:linear-gradient(147deg,#ffffff90,transparent 45%),var(--case);box-shadow:inset 2px 4px 3px #fff9,inset -5px -10px 6px #0002,0 8px var(--dark),0 28px 38px #1d3f5135;outline:2px solid var(--dark)}
+#glass{border-radius:100%;overflow:hidden;background:#102440;box-shadow:0 0 0 8px #141e2a,0 0 0 10px #0004,0 0 0 12px #fff7;aspect-ratio:1}
+svg{display:block;width:100%;touch-action:manipulation;user-select:none}svg text{font-family:ui-rounded,'Arial Rounded MT Bold',system-ui,sans-serif;font-weight:800;text-anchor:middle;fill:#fff9e7;pointer-events:none}
+g[role]{cursor:pointer}g[role]:focus-visible{outline:none;filter:drop-shadow(0 0 5px #fff)}g[role]:active{opacity:.68}
+#meters{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:18px 0}meter{width:100%;height:20px;display:block}#reset{border:0;background:none;box-shadow:none;font-size:14px;text-decoration:underline}footer{color:#536171;font-size:10px}
+@media(max-width:800px){main{flex-direction:column;gap:36px;padding:6px 0}header{padding:16px 5% 22px}header strong{font-size:20px}aside{width:min(90vw,440px)}h1{font-size:30px;margin:5px 0}p{margin:6px 0;font-size:15px;min-height:0}#shell{width:min(85vw,430px);padding:min(7vw,35px)}nav{margin:10px 0 18px}footer{font-size:9px}}
+</style>
+<header><strong>Tama<i>Poké</i> Junior</strong><button id="sound">♫ Sound on</button></header>
+<main><div id="shell"><div id="glass"><svg viewBox="0 0 466 466" id="face" aria-label="Round touchscreen"></svg></div></div>
+<aside><small id="tag"></small><h1 id="heading"></h1><p id="hint" aria-live="polite"></p>
+<nav><button id="a"></button><button id="b"></button></nav><div id="meters"></div><div id="time"></div>
+<button id="reset">Restart this profile</button></aside></main>
+<footer><span>Field kit 001 · Interface simulator</span><span>466 × 466 · v0.1</span></footer>
+<script>
+const names=['Bolt','Bloom'],pets=['Sprig','Dew','Puff'],inks=['#85e48b','#67dafa','#ffadbe'],el=id=>document.getElementById(id)
+let who=0,sound=true,ac,msg='',states=names.map((_,i)=>{try{return JSON.parse(localStorage.getItem('jr1'+i))||fresh()}catch{return fresh()}})
+function fresh(){return {step:0,pick:0,taps:0,age:0,sleep:false,v:[80,80,80,100],lesson:0}}
+function tone(f){
+ if(!sound)return
+ try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();let o=ac.createOscillator(),g=ac.createGain()
+ o.frequency.value=f;o.type='sine';o.connect(g);g.connect(ac.destination);g.gain.setValueAtTime(.09,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+.32);o.start();o.stop(ac.currentTime+.34)}catch{}
+}
+const txt=(x,y,t,z=28,color='#fff9e7')=>'<text x="'+x+'" y="'+y+'" style="fill:'+color+'" font-size="'+z+'">'+t+'</text>'
+const circle=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>'
+const hit=(id,label,svg)=>'<g tabindex="0" role="button" aria-label="'+label+'" data-act="'+id+'">'+svg+'</g>'
+const pill=(id,y,label,w=200,c='#ffd660')=>hit(id,label,'<rect x="'+(233-w/2)+'" y="'+(y-34)+'" width="'+w+'" height="68" rx="34" fill="'+c+'"/>'+txt(233,y+10,label,28,'#132945'))
+function friend(k,x,y,scale,nap=false){
+ let c=inks[k],dark='#18294a'
+ let crown=['<path d="M0 -44Q-64 -44 -60 -91Q-8 -95 0 -44Q6 -110 65 -100Q62 -48 0 -44Z"/>','<path d="M-42 -36Q-93 -70 -80 -1L-58 15M42 -36Q93 -70 80 -1L58 15"/>','<path d="M-43 -34Q-90 -117 -35 -92L0 -50Q65 -129 56 -64L42 -26Z"/>'][k]
+ return '<g transform="translate('+x+' '+y+') scale('+scale+')" stroke="'+dark+'" stroke-width="5" stroke-linejoin="round" fill="'+c+'">'+crown+
+ '<path d="M-55 36Q-79 73 -29 60L-18 53H18L32 61Q79 73 55 36"/><path d="M-66 16 Q-64 -57 0 -56Q64 -57 66 16C74 72 -74 72 -66 16Z"/><ellipse cx="0" cy="16" rx="53" ry="34" fill="#fff4cf" stroke="none"/>'+
+ (nap?'<path d="M-32 5q10 10 20 0M12 5q10 10 20 0" fill="none"/>':circle(-23,5,5,dark)+circle(23,5,5,dark))+
+ '<path d="M-8 16q8 10 16 0" fill="none" stroke-linecap="round"/><g stroke="none">'+circle(-37,18,6,'#ff9885')+circle(37,18,6,'#ff9885')+'</g></g>'
+}
+function egg(k,taps){
+ return '<g transform="translate(233 228)"><ellipse cy="88" rx="82" ry="13" fill="#07132f66"/><path d="M0 -97C-70 -97 -128 89 0 89S70 -97 0 -97Z" fill="#fff1cf" stroke="#fffbeb" stroke-width="6"/>'+circle(-32,-15,16,inks[k])+circle(27,33,21,inks[k])+circle(20,-60,10,inks[k])+(taps?'<path fill="none" stroke="#192b47" stroke-width="7" d="M-70 15l32 17 24-33 21 17'+(taps>1?' 19-24 21 15 24-10':'')+'"/>':'')+'</g>'
+}
+function advance(s,m){
+ if(s.step!==7)return
+ for(let i=0;i<m;i++){
+  s.age++
+  if(s.sleep){s.v[2]=Math.min(100,s.v[2]+6);continue}
+  s.v=s.v.map((v,k)=>s.age%(k?9:6)===0&&v>40?v-1:v)
+ }
+}
+function act(a){
+ let s=states[who];msg=''
+ if(a==='start')s.step=1
+ else if(a==='dot')s.step++
+ else if(a.startsWith('pick')){s.pick=+a[4];s.step=5}
+ else if(a==='back')s.step=4
+ else if(a==='yes')s.step=6
+ else if(a==='egg'){if(++s.taps===3)s.step=7}
+ else if(a==='hour'||a==='school'){advance(s,a==='hour'?60:420);msg=a==='hour'?'One hour later':'Back from school'}
+ else if(a==='stats')s.step=8
+ else if(a==='home')s.step=7
+ else {
+ let map={pet:1,feed:0,play:1,bath:3,sleep:2},i=map[a]
+ if(a==='sleep')s.sleep=!s.sleep
+ else if(s.sleep)return
+ else{s.v[i]=Math.min(100,s.v[i]+(a==='pet'?5:25));if(a==='play')s.v[2]=Math.max(5,s.v[2]-10);if(a==='bath')s.v[3]=100}
+ if(a===['pet','feed','play','bath','sleep'][s.lesson])s.lesson++
+ msg=({pet:'Love you!',feed:'Yum!',play:'Whee!',bath:'All clean!',sleep:s.sleep?'Sweet dreams':'Good morning!'})[a]
+ }
+ tone(420+55*s.step+90*s.taps);render()
+}
+function render(){
+ let s=states[who],n=s.step,k=s.pick,v=s.v,N=names[who],C=who?'#ffc5da':'#7af0cf'
+ document.body.className=who?'pink':''
+ try{localStorage.setItem('jr1'+who,JSON.stringify(s))}catch{}
+ let body='<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0a163b"/><stop offset="1" stop-color="'+(who?'#824366':'#19606c')+'"/></linearGradient></defs><rect width="466" height="466" fill="url(#sky)"/>'
+ for(let i=0;i<38;i++)body+=circle((i*173)%462,(i*i*43)%450,1+i%3,'#ffffff60')
+ let title,help
+ if(!n){title='First light';help='Tap the round display to start. Switch kits below to try the other profile.'
+ body+=hit('start','Tap to begin',circle(233,233,233,'transparent')+txt(233,83,'J U N I O R',19,C)+egg(who?2:1,0)+txt(233,143,'Hi, '+N+'!',40)+txt(233,375,'Tap to begin',28,C))}
+ else if(n<4){title='Touch check';help='Tap the bright dot. Only a tap inside the highlighted circle moves the test forward.'
+ body+=txt(233,138,'Tap the dot!',34)+txt(233,346,n+' / 3',25,C)
+ for(let i=1;i<=3;i++){let x=233+(i-2)*110;body+=i===n?hit('dot','Dot '+i,circle(x,240,50,'#ffd55d')):circle(x,240,49,'#ffffff22')+(i<n?txt(x,251,'✓',36):'')}}
+ else if(n===4){title='Choose a friend';help='Three original companions stand in for the starter selection. Tap one to see it up close.'
+ body+=txt(233,101,'Pick a pal',35)
+ pets.forEach((p,i)=>{let x=233+(i-1)*137;body+=hit('pick'+i,p,circle(x,232,66,'#ffffff16')+friend(i,x,245,.7)+txt(x,334,p,25))})}
+ else if(n===5){title='One more look';help='The confirmation screen gives small fingers a second chance before choosing.'
+ body+=txt(233,91,pets[k]+'?',35)+friend(k,233,208,1)+pill('yes',314,'Choose')+pill('back',388,'Back',155,C)}
+ else if(n===6){title='Knock, knock';help='Three taps hatch your friend. Leave this screen open as long as you like. The egg will wait.'
+ body+=txt(233,95,'Tap the egg',32)+hit('egg','Knock on egg',egg(k,s.taps))+txt(233,381,['○ ○ ○','● ○ ○','● ● ○'][s.taps],30,C)}
+ else if(n===8){title='Care report';help='The same four needs appear on the simulator panel.'
+ ;['Food','Joy','Energy','Clean'].forEach((x,i)=>body+=txt(233,121+i*59,x+'   '+v[i],32,C));body+=pill('home',363,'Home')}
+ else{
+ let prompts=['Pet me!','Feed me!','Let’s play!','Bath time!','Time for bed!']
+ title=s.lesson<5?'First care':'Free play';help=s.sleep?'Tap the sun to wake your friend.':s.lesson<5?['Tap your friend in the middle.','Tap the apple to offer a snack.','Tap the ball to play.','Tap the bubbles for a bath.','Tap the moon for a nap.'][s.lesson]:'Tap the name for stats. Try a school day below to see how needs change.'
+ body+=hit('stats','Care report',circle(233,72,49,'transparent')+txt(233,81,pets[k]+' ›',29,C))+txt(233,125,s.sleep?'Zzz…':prompts[s.lesson]||msg||'Hello!',26)
+ body+=hit(s.sleep?'sleep':'pet','Pet or wake',friend(k,233,232,.98,s.sleep))
+ ;['feed','play','bath','sleep'].forEach((a,i)=>{let x=[85,180,286,381][i],y=[309,368,368,309][i];body+=hit(a,a,circle(x,y,43,s.lesson===i+1?'#ffda62':'#fffae8')+txt(x,y+14,['🍎','⚽','🫧',s.sleep?'☀️':'🌙'][i],37,'#18294a'))})
+ }
+ el('face').innerHTML=body;el('heading').textContent=title;el('hint').textContent=help
+ el('tag').textContent=(who?'02 / Bloom':'01 / Bolt')+'   •   '+(n<7?'Setup':Math.floor(s.age/60)+' h together')
+ ;['a','b'].forEach((id,i)=>{el(id).textContent=(i?'✿ ':'ϟ ')+names[i];el(id).setAttribute('aria-pressed',String(who===i))})
+ el('meters').innerHTML=n<7?'':v.map((x,i)=>'<label>'+['Food','Joy','Energy','Clean'][i]+' '+x+'<meter value="'+x+'" max="100"></meter></label>').join('')
+ el('time').innerHTML=n===7?'<nav><button data-act="hour">+1 hour</button><button data-act="school">+7 hours</button></nav>':''
+}
+document.addEventListener('click',e=>{let a=e.target.closest('[data-act]');if(a)act(a.dataset.act)})
+el('face').onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.act){e.preventDefault();act(e.target.dataset.act)}}
+el('sound').onclick=()=>{sound=!sound;el('sound').textContent='♫ Sound '+(sound?'on':'off');tone(740)}
+el('reset').onclick=()=>{if(confirm('Restart '+names[who]+' from the beginning?')){states[who]=fresh();msg='';render()}}
+;['a','b'].forEach((id,i)=>el(id).onclick=()=>{who=i;msg='';render()})
+render()
+</script></html>
